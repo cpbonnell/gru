@@ -24,6 +24,34 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# Bedrock model ID mapping: standard Anthropic model names → Bedrock model IDs
+BEDROCK_MODEL_MAP = {
+    "claude-sonnet-4-20250514": "anthropic.claude-sonnet-4-20250514-v1:0",
+    "claude-opus-4-20250514": "anthropic.claude-opus-4-20250514-v1:0",
+    "claude-3-haiku-20240307": "anthropic.claude-3-haiku-20240307-v1:0",
+}
+
+
+def _resolve_bedrock_model(model: str) -> str:
+    """Translate a standard Anthropic model name to a Bedrock model ID.
+
+    - Known models are mapped to their Bedrock equivalents.
+    - IDs that already look like Bedrock IDs (starting with ``anthropic.`` or
+      ``global.``) are passed through unchanged.
+    - Unknown models are passed through with a warning log.
+    """
+    if model.startswith(("anthropic.", "global.")):
+        return model
+    if model in BEDROCK_MODEL_MAP:
+        return BEDROCK_MODEL_MAP[model]
+    logger.warning(
+        "Unknown model '%s' for Bedrock — passing through unchanged. "
+        "Bedrock may reject this model ID.",
+        model,
+    )
+    return model
+
+
 # Retry configuration
 MAX_RETRIES = 3
 BASE_DELAY = 1.0  # seconds
@@ -88,8 +116,6 @@ class AnthropicProvider(LLMProvider):
             models=[
                 "claude-sonnet-4-20250514",
                 "claude-opus-4-20250514",
-                "claude-3-5-sonnet-20241022",
-                "claude-3-opus-20240229",
                 "claude-3-haiku-20240307",
             ],
             capabilities={
@@ -112,6 +138,8 @@ class AnthropicProvider(LLMProvider):
     ) -> Response:
         """Send a message to Claude and get a response."""
         model = model or self.config.default_model
+        if self.config.use_bedrock:
+            model = _resolve_bedrock_model(model)
         max_tokens = max_tokens or self.config.max_tokens
 
         kwargs: dict[str, Any] = {
@@ -170,6 +198,8 @@ class AnthropicProvider(LLMProvider):
     ) -> AsyncIterator[str]:
         """Stream a message response from Claude."""
         model = model or self.config.default_model
+        if self.config.use_bedrock:
+            model = _resolve_bedrock_model(model)
         max_tokens = max_tokens or self.config.max_tokens
 
         kwargs: dict[str, Any] = {
