@@ -9,12 +9,14 @@ import anthropic
 import pytest
 
 from gru.claude import (
+    BEDROCK_MODEL_MAP,
     DEFAULT_TOOLS,
     ClaudeClient,
     Response,
     ToolDefinition,
     ToolResult,
     ToolUse,
+    _resolve_bedrock_model,
     retry_with_backoff,
 )
 from gru.config import Config
@@ -565,3 +567,88 @@ def test_config_allows_empty_anthropic_key_with_bedrock():
     errors = config.validate()
     # Should not have an error about ANTHROPIC_API_KEY
     assert not any("ANTHROPIC_API_KEY" in e for e in errors)
+
+
+# Bedrock model translation tests
+
+
+def test_resolve_bedrock_model_known_models():
+    """Test that known Anthropic model names are translated to Bedrock IDs."""
+    for anthropic_name, bedrock_id in BEDROCK_MODEL_MAP.items():
+        assert _resolve_bedrock_model(anthropic_name) == bedrock_id
+
+
+def test_resolve_bedrock_model_passthrough_bedrock_ids():
+    """Test that IDs already in Bedrock format are passed through unchanged."""
+    assert (
+        _resolve_bedrock_model("anthropic.claude-sonnet-4-20250514-v1:0")
+        == "anthropic.claude-sonnet-4-20250514-v1:0"
+    )
+    assert (
+        _resolve_bedrock_model("global.anthropic.claude-sonnet-4-20250514-v1:0")
+        == "global.anthropic.claude-sonnet-4-20250514-v1:0"
+    )
+
+
+def test_resolve_bedrock_model_unknown_passthrough(caplog):
+    """Test that unknown model names are passed through with a warning."""
+    result = _resolve_bedrock_model("some-unknown-model")
+    assert result == "some-unknown-model"
+    assert "Unknown model" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_send_message_translates_model_for_bedrock(bedrock_config):
+    """Test that send_message translates model names when use_bedrock is True."""
+    with patch("gru.claude.anthropic.AsyncAnthropicBedrock") as mock_bedrock:
+        mock_instance = MagicMock()
+        mock_bedrock.return_value = mock_instance
+        client = ClaudeClient(bedrock_config)
+        client._client = mock_instance
+
+        mock_response = MockResponse(content=[MockTextBlock(text="Response")])
+        client._client.messages.create = AsyncMock(return_value=mock_response)
+
+        await client.send_message(
+            messages=[{"role": "user", "content": "Hi"}],
+            model="claude-sonnet-4-20250514",
+        )
+
+        call_kwargs = client._client.messages.create.call_args.kwargs
+        assert call_kwargs["model"] == "anthropic.claude-sonnet-4-20250514-v1:0"
+
+
+@pytest.mark.asyncio
+async def test_send_message_no_translation_without_bedrock(client):
+    """Test that send_message does NOT translate model names when use_bedrock is False."""
+    mock_response = MockResponse(content=[MockTextBlock(text="Response")])
+    client._client.messages.create = AsyncMock(return_value=mock_response)
+
+    await client.send_message(
+        messages=[{"role": "user", "content": "Hi"}],
+        model="claude-sonnet-4-20250514",
+    )
+
+    call_kwargs = client._client.messages.create.call_args.kwargs
+    assert call_kwargs["model"] == "claude-sonnet-4-20250514"
+
+
+@pytest.mark.asyncio
+async def test_send_message_bedrock_id_passthrough(bedrock_config):
+    """Test that already-valid Bedrock model IDs are passed through unchanged."""
+    with patch("gru.claude.anthropic.AsyncAnthropicBedrock") as mock_bedrock:
+        mock_instance = MagicMock()
+        mock_bedrock.return_value = mock_instance
+        client = ClaudeClient(bedrock_config)
+        client._client = mock_instance
+
+        mock_response = MockResponse(content=[MockTextBlock(text="Response")])
+        client._client.messages.create = AsyncMock(return_value=mock_response)
+
+        await client.send_message(
+            messages=[{"role": "user", "content": "Hi"}],
+            model="anthropic.claude-sonnet-4-20250514-v1:0",
+        )
+
+        call_kwargs = client._client.messages.create.call_args.kwargs
+        assert call_kwargs["model"] == "anthropic.claude-sonnet-4-20250514-v1:0"
