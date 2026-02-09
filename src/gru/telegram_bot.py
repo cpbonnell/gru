@@ -834,17 +834,23 @@ Just describe what you want - I'll figure out the rest!"""
         """Health check - verify all integrations work."""
         checks: list[str] = []
 
-        # Check Anthropic API
+        # Check Anthropic API / Bedrock
         try:
-            client = anthropic.Anthropic()
+            if self.config.use_bedrock:
+                client = anthropic.AnthropicBedrock()
+                label = "AWS Bedrock"
+            else:
+                client = anthropic.Anthropic()
+                label = "Anthropic API"
             client.messages.create(
                 model="claude-sonnet-4-20250514",
                 max_tokens=10,
                 messages=[{"role": "user", "content": "hi"}],
             )
-            checks.append("[OK] Anthropic API - connected")
+            checks.append(f"[OK] {label} - connected")
         except Exception as e:
-            checks.append(f"[FAIL] Anthropic API - {str(e)[:50]}")
+            label = "AWS Bedrock" if self.config.use_bedrock else "Anthropic API"
+            checks.append(f"[FAIL] {label} - {str(e)[:50]}")
 
         # Check GitHub access
         github_token = os.getenv("GRU_GITHUB_TOKEN")

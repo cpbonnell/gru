@@ -33,6 +33,7 @@ class Config:
 
     # Anthropic
     anthropic_api_key: str = ""
+    use_bedrock: bool = False  # Use AWS Bedrock instead of Anthropic API
     default_model: str = "claude-sonnet-4-20250514"
     max_tokens: int = 8192
 
@@ -146,6 +147,7 @@ class Config:
             slack_app_token=os.getenv("GRU_SLACK_APP_TOKEN", ""),
             slack_admin_ids=slack_admin_ids,
             anthropic_api_key=os.getenv("ANTHROPIC_API_KEY", ""),
+            use_bedrock=os.getenv("GRU_USE_BEDROCK", "false").lower() == "true",
             default_model=os.getenv("GRU_DEFAULT_MODEL", "claude-sonnet-4-20250514"),
             max_tokens=int(os.getenv("GRU_MAX_TOKENS", "8192")),
             ollama_url=os.getenv("GRU_OLLAMA_URL"),
@@ -219,7 +221,7 @@ class Config:
                 missing.append("GRU_SLACK_ADMIN_IDS")
             errors.append(f"Slack requires all of: {', '.join(missing)}")
 
-        if not self.anthropic_api_key:
-            errors.append("ANTHROPIC_API_KEY is required")
+        if not self.anthropic_api_key and not self.use_bedrock:
+            errors.append("ANTHROPIC_API_KEY is required (or set GRU_USE_BEDROCK=true)")
 
         return errors

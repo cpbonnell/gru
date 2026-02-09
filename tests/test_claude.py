@@ -78,6 +78,19 @@ def config():
 
 
 @pytest.fixture
+def bedrock_config():
+    """Create test config with Bedrock enabled."""
+    return Config(
+        telegram_token="test_token",
+        telegram_admin_ids=[123],
+        anthropic_api_key="",  # Not needed for Bedrock
+        use_bedrock=True,
+        default_model="test-model",
+        max_tokens=1000,
+    )
+
+
+@pytest.fixture
 def client(config):
     """Create Claude client with mocked Anthropic client."""
     with patch("gru.claude.anthropic.AsyncAnthropic") as mock_anthropic:
@@ -504,3 +517,51 @@ async def test_send_message_with_retry(client):
 
     assert response.content == "Success"
     assert call_count == 2
+
+
+# Bedrock client tests
+
+
+def test_claude_client_uses_anthropic_by_default(config):
+    """Test that ClaudeClient uses AsyncAnthropic when use_bedrock is False."""
+    with patch("gru.claude.anthropic.AsyncAnthropic") as mock_anthropic:
+        mock_instance = MagicMock()
+        mock_anthropic.return_value = mock_instance
+        client = ClaudeClient(config)
+        mock_anthropic.assert_called_once_with(api_key="test_api_key")
+        assert client._client == mock_instance
+
+
+def test_claude_client_uses_bedrock_when_configured(bedrock_config):
+    """Test that ClaudeClient uses AsyncAnthropicBedrock when use_bedrock is True."""
+    with patch("gru.claude.anthropic.AsyncAnthropicBedrock") as mock_bedrock:
+        mock_instance = MagicMock()
+        mock_bedrock.return_value = mock_instance
+        client = ClaudeClient(bedrock_config)
+        mock_bedrock.assert_called_once()
+        assert client._client == mock_instance
+
+
+def test_config_requires_anthropic_key_without_bedrock():
+    """Test that config validation requires ANTHROPIC_API_KEY when not using Bedrock."""
+    config = Config(
+        telegram_token="test_token",
+        telegram_admin_ids=[123],
+        anthropic_api_key="",  # Missing
+        use_bedrock=False,
+    )
+    errors = config.validate()
+    assert any("ANTHROPIC_API_KEY" in e for e in errors)
+
+
+def test_config_allows_empty_anthropic_key_with_bedrock():
+    """Test that config validation allows empty ANTHROPIC_API_KEY when using Bedrock."""
+    config = Config(
+        telegram_token="test_token",
+        telegram_admin_ids=[123],
+        anthropic_api_key="",  # Empty but OK for Bedrock
+        use_bedrock=True,
+    )
+    errors = config.validate()
+    # Should not have an error about ANTHROPIC_API_KEY
+    assert not any("ANTHROPIC_API_KEY" in e for e in errors)

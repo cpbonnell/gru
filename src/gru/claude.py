@@ -118,11 +118,14 @@ async def retry_with_backoff(
 
 
 class ClaudeClient:
-    """Async client for Claude API."""
+    """Async client for Claude API or AWS Bedrock."""
 
     def __init__(self, config: Config) -> None:
         self.config = config
-        self._client = anthropic.AsyncAnthropic(api_key=config.anthropic_api_key)
+        if config.use_bedrock:
+            self._client = anthropic.AsyncAnthropicBedrock()
+        else:
+            self._client = anthropic.AsyncAnthropic(api_key=config.anthropic_api_key)
 
     async def send_message(
         self,
